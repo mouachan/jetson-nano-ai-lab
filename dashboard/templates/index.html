@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Jetson Nano AI Lab</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+:root{
+  --bg:#0a0e17;--card:#111827;--border:#1e293b;
+  --text:#e2e8f0;--dim:#64748b;--accent:#38bdf8;
+  --green:#22c55e;--yellow:#eab308;--red:#ef4444;
+  --purple:#a78bfa;--orange:#fb923c;
+}
+body{background:var(--bg);color:var(--text);font-family:'Inter','SF Pro Display',-apple-system,sans-serif;padding:20px;min-height:100vh}
+h1{font-size:1.4rem;font-weight:700;letter-spacing:-.02em}
+.header{display:flex;align-items:center;justify-content:space-between;margin-bottom:24px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+.header-left{display:flex;align-items:center;gap:12px}
+.logo{width:36px;height:36px;background:linear-gradient(135deg,#38bdf8,#a78bfa);border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:18px;font-weight:800;color:#000}
+.status-dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+.uptime{color:var(--dim);font-size:.8rem}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.4}}
+
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-bottom:16px}
+.card{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:20px;transition:border-color .2s}
+.card:hover{border-color:#334155}
+.card-title{font-size:.75rem;text-transform:uppercase;letter-spacing:.08em;color:var(--dim);margin-bottom:14px;display:flex;align-items:center;gap:6px}
+.card-title::before{content:'';width:6px;height:6px;border-radius:50%}
+.card-title.gpu::before{background:var(--green)}
+.card-title.cpu::before{background:var(--accent)}
+.card-title.ram::before{background:var(--purple)}
+.card-title.disk::before{background:var(--orange)}
+.card-title.ai::before{background:var(--red)}
+.card-title.models::before{background:var(--yellow)}
+
+.gauge-row{display:flex;gap:20px;align-items:center;margin-bottom:12px}
+.gauge-container{position:relative;width:100px;height:100px;flex-shrink:0}
+.gauge-bg,.gauge-fill{fill:none;stroke-width:8;stroke-linecap:round}
+.gauge-bg{stroke:#1e293b}
+.gauge-fill{transition:stroke-dashoffset .8s ease}
+.gauge-label{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);text-align:center}
+.gauge-value{font-size:1.6rem;font-weight:700;line-height:1}
+.gauge-unit{font-size:.65rem;color:var(--dim)}
+.gauge-info{flex:1}
+.gauge-info .row{display:flex;justify-content:space-between;padding:4px 0;font-size:.8rem;border-bottom:1px solid var(--border)}
+.gauge-info .row:last-child{border:none}
+.gauge-info .label{color:var(--dim)}
+
+.bar-row{display:flex;align-items:center;gap:10px;margin-bottom:8px;font-size:.8rem}
+.bar-label{width:40px;color:var(--dim);text-align:right;flex-shrink:0}
+.bar-track{flex:1;height:6px;background:#1e293b;border-radius:3px;overflow:hidden}
+.bar-fill{height:100%;border-radius:3px;transition:width .8s ease}
+.bar-val{width:35px;text-align:right;font-variant-numeric:tabular-nums}
+
+.chart-container{width:100%;height:120px;position:relative}
+canvas{width:100%!important;height:100%!important}
+
+.process-table{width:100%;font-size:.78rem;border-collapse:collapse}
+.process-table th{text-align:left;color:var(--dim);font-weight:500;padding:6px 8px;border-bottom:1px solid var(--border)}
+.process-table td{padding:6px 8px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums}
+.process-table tr:last-child td{border:none}
+.badge{padding:2px 8px;border-radius:6px;font-size:.7rem;font-weight:600}
+.badge-llama{background:#22c55e20;color:#22c55e}
+.badge-python{background:#38bdf820;color:#38bdf8}
+.empty-state{color:var(--dim);text-align:center;padding:20px;font-size:.85rem}
+
+.model-item{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid var(--border);font-size:.82rem}
+.model-item:last-child{border:none}
+.model-name{font-weight:500;display:flex;align-items:center;gap:6px}
+.model-name::before{content:'';width:4px;height:4px;border-radius:50%;background:var(--yellow)}
+.model-size{color:var(--dim)}
+
+.temp-row{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}
+.temp-chip{background:#1e293b;padding:4px 10px;border-radius:8px;font-size:.75rem;display:flex;align-items:center;gap:4px}
+.temp-chip .t-label{color:var(--dim)}
+
+.wide{grid-column:1/-1}
+@media(max-width:700px){.grid{grid-template-columns:1fr}.gauge-row{flex-direction:column;align-items:stretch}.gauge-container{margin:0 auto}}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-left">
+    <div class="logo">JN</div>
+    <div>
+      <h1>Jetson Nano AI Lab</h1>
+      <div class="uptime" id="uptime">Connecting...</div>
+    </div>
+  </div>
+  <div class="status-dot" id="status-dot"></div>
+</div>
+
+<div class="grid">
+
+  <!-- GPU -->
+  <div class="card">
+    <div class="card-title gpu">GPU — Tegra X1 Maxwell</div>
+    <div class="gauge-row">
+      <div class="gauge-container">
+        <svg viewBox="0 0 120 120">
+          <circle class="gauge-bg" cx="60" cy="60" r="48" transform="rotate(-90 60 60)" stroke-dasharray="301.6" />
+          <circle class="gauge-fill" id="gpu-arc" cx="60" cy="60" r="48" transform="rotate(-90 60 60)"
+            stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke="var(--green)"/>
+        </svg>
+        <div class="gauge-label">
+          <div class="gauge-value" id="gpu-val">0</div>
+          <div class="gauge-unit">%</div>
+        </div>
+      </div>
+      <div class="gauge-info">
+        <div class="row"><span class="label">Freq</span><span id="gpu-freq">— MHz</span></div>
+        <div class="row"><span class="label">Temp</span><span id="gpu-temp">— °C</span></div>
+        <div class="row"><span class="label">EMC</span><span id="emc-info">— %</span></div>
+      </div>
+    </div>
+    <div class="temp-row" id="temps"></div>
+  </div>
+
+  <!-- CPU -->
+  <div class="card">
+    <div class="card-title cpu">CPU — 4x Cortex-A57</div>
+    <div class="gauge-row">
+      <div class="gauge-container">
+        <svg viewBox="0 0 120 120">
+          <circle class="gauge-bg" cx="60" cy="60" r="48" transform="rotate(-90 60 60)" stroke-dasharray="301.6"/>
+          <circle class="gauge-fill" id="cpu-arc" cx="60" cy="60" r="48" transform="rotate(-90 60 60)"
+            stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke="var(--accent)"/>
+        </svg>
+        <div class="gauge-label">
+          <div class="gauge-value" id="cpu-val">0</div>
+          <div class="gauge-unit">% avg</div>
+        </div>
+      </div>
+      <div class="gauge-info" id="cpu-bars"></div>
+    </div>
+  </div>
+
+  <!-- RAM -->
+  <div class="card">
+    <div class="card-title ram">Memory</div>
+    <div class="gauge-row">
+      <div class="gauge-container">
+        <svg viewBox="0 0 120 120">
+          <circle class="gauge-bg" cx="60" cy="60" r="48" transform="rotate(-90 60 60)" stroke-dasharray="301.6"/>
+          <circle class="gauge-fill" id="ram-arc" cx="60" cy="60" r="48" transform="rotate(-90 60 60)"
+            stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke="var(--purple)"/>
+        </svg>
+        <div class="gauge-label">
+          <div class="gauge-value" id="ram-val">0</div>
+          <div class="gauge-unit">MB</div>
+        </div>
+      </div>
+      <div class="gauge-info">
+        <div class="row"><span class="label">Total</span><span id="ram-total">— MB</span></div>
+        <div class="row"><span class="label">Free</span><span id="ram-free">— MB</span></div>
+        <div class="row"><span class="label">Swap</span><span id="swap-info">— MB</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Disk -->
+  <div class="card">
+    <div class="card-title disk">Storage — /mnt/data</div>
+    <div class="gauge-row">
+      <div class="gauge-container">
+        <svg viewBox="0 0 120 120">
+          <circle class="gauge-bg" cx="60" cy="60" r="48" transform="rotate(-90 60 60)" stroke-dasharray="301.6"/>
+          <circle class="gauge-fill" id="disk-arc" cx="60" cy="60" r="48" transform="rotate(-90 60 60)"
+            stroke-dasharray="301.6" stroke-dashoffset="301.6" stroke="var(--orange)"/>
+        </svg>
+        <div class="gauge-label">
+          <div class="gauge-value" id="disk-val">0</div>
+          <div class="gauge-unit">%</div>
+        </div>
+      </div>
+      <div class="gauge-info">
+        <div class="row"><span class="label">Total</span><span id="disk-total">—</span></div>
+        <div class="row"><span class="label">Used</span><span id="disk-used">—</span></div>
+        <div class="row"><span class="label">Avail</span><span id="disk-avail">—</span></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History Chart -->
+  <div class="card wide">
+    <div class="card-title gpu">Real-time — GPU / CPU / RAM (60s)</div>
+    <div class="chart-container">
+      <canvas id="chart"></canvas>
+    </div>
+  </div>
+
+  <!-- AI Processes -->
+  <div class="card wide">
+    <div class="card-title ai">AI Processes</div>
+    <div id="proc-container">
+      <div class="empty-state">No AI processes running</div>
+    </div>
+  </div>
+
+  <!-- Models on disk -->
+  <div class="card">
+    <div class="card-title models">Models on Disk</div>
+    <div id="models-container">
+      <div class="empty-state">No models found</div>
+    </div>
+  </div>
+
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script>
+const C = 301.6;
+const chartData = {gpu: [], cpu: [], ram: []};
+const MAX_PTS = 60;
+
+const chart = new Chart(document.getElementById('chart'), {
+  type: 'line',
+  data: {
+    labels: Array(MAX_PTS).fill(''),
+    datasets: [
+      {label:'GPU %',data:Array(MAX_PTS).fill(null),borderColor:'#22c55e',backgroundColor:'#22c55e18',fill:true,tension:.3,pointRadius:0,borderWidth:2},
+      {label:'CPU %',data:Array(MAX_PTS).fill(null),borderColor:'#38bdf8',backgroundColor:'#38bdf818',fill:true,tension:.3,pointRadius:0,borderWidth:2},
+      {label:'RAM %',data:Array(MAX_PTS).fill(null),borderColor:'#a78bfa',backgroundColor:'#a78bfa18',fill:true,tension:.3,pointRadius:0,borderWidth:2},
+    ]
+  },
+  options: {
+    responsive:true,maintainAspectRatio:false,animation:{duration:300},
+    scales:{
+      x:{display:false},
+      y:{min:0,max:100,grid:{color:'#1e293b'},ticks:{color:'#64748b',font:{size:10},callback:v=>v+'%'}}
+    },
+    plugins:{legend:{labels:{color:'#94a3b8',boxWidth:10,font:{size:11}},position:'top'}},
+    interaction:{intersect:false,mode:'index'}
+  }
+});
+
+function setGauge(id, pct, color) {
+  const el = document.getElementById(id);
+  const offset = C - (C * Math.min(pct, 100) / 100);
+  el.style.strokeDashoffset = offset;
+  if (color) el.style.stroke = color;
+}
+
+function colorForPct(pct) {
+  if (pct < 60) return 'var(--green)';
+  if (pct < 85) return 'var(--yellow)';
+  return 'var(--red)';
+}
+
+function fmtUptime(s) {
+  const d = Math.floor(s/86400), h = Math.floor(s%86400/3600), m = Math.floor(s%3600/60);
+  return (d ? d+'d ' : '') + h+'h '+m+'m';
+}
+
+function update(d) {
+  // GPU
+  const gpuLoad = d.gpu_load || 0;
+  document.getElementById('gpu-val').textContent = gpuLoad;
+  setGauge('gpu-arc', gpuLoad, colorForPct(gpuLoad));
+  document.getElementById('gpu-freq').textContent = (d.gpu_freq||0)+' MHz';
+  document.getElementById('gpu-temp').textContent = (d.gpu_temp||0).toFixed(1)+' °C';
+  document.getElementById('emc-info').textContent = (d.emc_pct||0)+'% @ '+(d.emc_freq||0)+' MHz';
+
+  // Temps
+  if (d.temps) {
+    document.getElementById('temps').innerHTML = Object.entries(d.temps)
+      .map(([k,v])=>`<div class="temp-chip"><span class="t-label">${k}</span>${v.toFixed(1)}°C</div>`).join('');
+  }
+
+  // CPU
+  const cpuAvg = d.cpu_avg || 0;
+  document.getElementById('cpu-val').textContent = cpuAvg;
+  setGauge('cpu-arc', cpuAvg, colorForPct(cpuAvg));
+  if (d.cpus) {
+    document.getElementById('cpu-bars').innerHTML = d.cpus.map((c,i)=>
+      `<div class="bar-row"><span class="bar-label">C${i}</span><div class="bar-track"><div class="bar-fill" style="width:${c.load}%;background:${colorForPct(c.load)}"></div></div><span class="bar-val">${c.load}%</span></div>`
+    ).join('');
+  }
+
+  // RAM
+  const ramUsed = d.ram_used || 0, ramTotal = d.ram_total || 1;
+  const ramPct = Math.round(ramUsed / ramTotal * 100);
+  document.getElementById('ram-val').textContent = ramUsed;
+  setGauge('ram-arc', ramPct, colorForPct(ramPct));
+  document.getElementById('ram-total').textContent = ramTotal+' MB';
+  document.getElementById('ram-free').textContent = (ramTotal - ramUsed)+' MB';
+  document.getElementById('swap-info').textContent = (d.swap_used||0)+'/'+(d.swap_total||0)+' MB';
+
+  // Disk
+  if (d.disk) {
+    document.getElementById('disk-val').textContent = d.disk.pct;
+    setGauge('disk-arc', d.disk.pct, colorForPct(d.disk.pct));
+    document.getElementById('disk-total').textContent = d.disk.total;
+    document.getElementById('disk-used').textContent = d.disk.used;
+    document.getElementById('disk-avail').textContent = d.disk.avail;
+  }
+
+  // Uptime
+  if (d.uptime) document.getElementById('uptime').textContent = 'Uptime: '+fmtUptime(d.uptime);
+
+  // Chart
+  chart.data.datasets[0].data.push(gpuLoad); chart.data.datasets[0].data.shift();
+  chart.data.datasets[1].data.push(cpuAvg); chart.data.datasets[1].data.shift();
+  chart.data.datasets[2].data.push(ramPct); chart.data.datasets[2].data.shift();
+  chart.data.labels.push(''); chart.data.labels.shift();
+  chart.update();
+
+  // Processes
+  const pc = document.getElementById('proc-container');
+  if (d.processes && d.processes.length) {
+    pc.innerHTML = `<table class="process-table"><thead><tr><th>Type</th><th>Model</th><th>PID</th><th>CPU%</th><th>RAM</th></tr></thead><tbody>`
+      + d.processes.map(p=>`<tr><td><span class="badge ${p.type==='llama.cpp'?'badge-llama':'badge-python'}">${p.type}</span></td><td>${p.model}</td><td>${p.pid}</td><td>${p.cpu}</td><td>${p.rss_mb} MB</td></tr>`).join('')
+      + `</tbody></table>`;
+  } else {
+    pc.innerHTML = '<div class="empty-state">No AI processes running</div>';
+  }
+
+  // Models
+  const mc = document.getElementById('models-container');
+  if (d.models && d.models.length) {
+    mc.innerHTML = d.models.map(m=>`<div class="model-item"><span class="model-name">${m.name}</span><span class="model-size">${m.size_mb} MB</span></div>`).join('');
+  } else {
+    mc.innerHTML = '<div class="empty-state">No models found</div>';
+  }
+}
+
+const dot = document.getElementById('status-dot');
+function connect() {
+  const es = new EventSource('/api/stream');
+  es.onmessage = e => { try { update(JSON.parse(e.data)); dot.style.background='var(--green)'; } catch(err){} };
+  es.onerror = () => { dot.style.background='var(--red)'; es.close(); setTimeout(connect, 3000); };
+}
+connect();
+</script>
+</body>
+</html>
